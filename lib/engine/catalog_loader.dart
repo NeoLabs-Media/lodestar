@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:http/http.dart' as http;
 import 'package:sqlite3/common.dart';
 
 import '../platform/sql.dart' as sql;
@@ -15,6 +16,7 @@ class CatalogStore {
   final CommonDatabase db;
   final CatalogData data;
   final _detailCache = <int, Map<String, dynamic>>{};
+  final _detailRequests = <int, Future<Map<String, dynamic>>>{};
 
   CatalogStore._(this.db, this.data);
 
@@ -195,6 +197,32 @@ class CatalogStore {
       meta: meta,
     );
     return CatalogStore._(db, data);
+  }
+
+  /// Web builds keep the large compressed descriptions outside the startup DB.
+  /// Concurrent UI/assistant requests share a fetch; failed requests can retry.
+  Future<Map<String, dynamic>> detailAsync(int idx) {
+    return _detailRequests.putIfAbsent(idx, () async {
+      try {
+        final base = data.meta['detail_base'];
+        if (base == null || _detailCache.containsKey(idx)) return detail(idx);
+        final uri = Uri.base.resolve('assets/$base${data.titles[idx].id}.z');
+        final response = await http
+            .get(uri)
+            .timeout(const Duration(seconds: 30));
+        if (response.statusCode != 200) {
+          throw StateError(
+            'Could not load title details (HTTP ${response.statusCode})',
+          );
+        }
+        final bytes = const ZLibDecoder().decodeBytes(response.bodyBytes);
+        return _detailCache[idx] =
+            jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+      } catch (_) {
+        _detailRequests.remove(idx);
+        rethrow;
+      }
+    });
   }
 
   /// Decoded detail JSON (characters, relationships, similar titles, full summary…).

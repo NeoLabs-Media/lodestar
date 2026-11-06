@@ -239,7 +239,7 @@ class _RatingPanelState extends State<RatingPanel> {
                 children: [
                   Row(
                     children: [
-                      Cover(t.cover, width: 56, height: 80, radius: 8),
+                      Cover.show(t, width: 56, height: 80, radius: 8),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Column(

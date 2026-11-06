@@ -72,9 +72,11 @@ class Show {
   /// Display title: prefer English when available, romaji as fallback.
   String get display =>
       (titleEn != null && titleEn!.isNotEmpty) ? titleEn! : title;
-  String get cover => (coverUrl != null && coverUrl!.isNotEmpty)
-      ? coverUrl!
-      : ((pic ?? thumb) ?? '');
+  List<String> get coverCandidates => {
+    for (final url in [coverUrl, pic, thumb])
+      if (url != null && url.trim().isNotEmpty) url.trim(),
+  }.toList();
+  String get cover => coverCandidates.firstOrNull ?? '';
   bool get isAnime => kind == 'anime';
 
   /// ongoing | ended | upcoming | unknown, normalised across AniList and TMDB wording.
@@ -374,6 +376,20 @@ class CatalogData {
     for (var k = facetOff[idx]; k < facetOff[idx + 1]; k++) {
       yield (facetIds[k], facetW[k] / 25.0);
     }
+  }
+
+  /// Reject dissimilar vectors as soon as their accumulated squared distance
+  /// rules out the threshold. Embeddings are L2-normalised by the loader.
+  double cosineAbove(int a, int b, double threshold) {
+    final oa = a * embDim, ob = b * embDim;
+    final limit = 2 * (1 - threshold) + 1e-5;
+    var distance = 0.0;
+    for (var k = 0; k < embDim; k++) {
+      final delta = emb[oa + k] - emb[ob + k];
+      distance += delta * delta;
+      if (distance > limit) return 0;
+    }
+    return cosine(a, b);
   }
 
   double cosine(int a, int b) {

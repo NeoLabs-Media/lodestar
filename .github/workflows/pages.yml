@@ -33,7 +33,7 @@ jobs:
       - name: Validate catalog
         run: |
           python3 - <<'PY'
-          import sqlite3
+          import hashlib, sqlite3
           c = sqlite3.connect("file:catalog.db?mode=ro", uri=True)
           meta = dict(c.execute("select key, value from meta"))
           n = c.execute("select count(*) from title").fetchone()[0]
@@ -44,11 +44,13 @@ jobs:
           if meta["schema"] in ("2", "3"):
               kinds = ", ".join(r[0] for r in c.execute("select distinct kind from title order by 1"))
               assert c.execute("select count(*) from title where key is null").fetchone()[0] == 0, "titles without a key"
-          open("catalog.version", "w").write(f"{meta['built_at']} n={n} schema={meta['schema']}\n")
+          open("catalog.version", "w").write(hashlib.file_digest(open("catalog.db", "rb"), "sha256").hexdigest() + "\n")
           print(f"catalog OK: {n} titles ({kinds}), schema {meta['schema']}, built {meta['built_at']}")
           PY
       - name: Build web
-        run: flutter build web --release --pwa-strategy=none --base-href "/${{ github.event.repository.name }}/"
+        run: flutter build web --release --no-web-resources-cdn --pwa-strategy=none --base-href "/${{ github.event.repository.name }}/"
+      - name: Prepare startup catalog and on-demand details
+        run: python3 tools/prepare_web_catalog.py build/web/assets
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
@@ -76,4 +78,6 @@ jobs:
           cache: true
       - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
       - run: flutter pub get
+      - run: python3 -m unittest discover -s tools -p test_prepare_web_catalog.py
       - run: flutter test
+      - run: flutter test --platform chrome test/catalog_asset_web_test.dart test/cover_web_test.dart test/user_store_web_test.dart

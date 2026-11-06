@@ -173,7 +173,8 @@ class AssistantSession extends ChangeNotifier {
           return;
         }
         for (final c in calls) {
-          final out = tools.call(c.name, c.arguments);
+          final out = await tools.callAsync(c.name, c.arguments);
+          if (_cancelled) return;
           trace.add(_traceLine(c));
           _known.addAll(out.ids);
           if (out.pending != null) pending.add(out.pending!);

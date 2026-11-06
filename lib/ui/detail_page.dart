@@ -25,9 +25,40 @@ class _DetailPageState extends State<DetailPage> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    return FutureBuilder<Map<String, dynamic>>(
+      future: app.detailAsync(widget.idx),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Scaffold(
+            appBar: AppBar(title: Text(app.data.titles[widget.idx].display)),
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('Could not load title details.'),
+                  TextButton(
+                    onPressed: () => setState(() {}),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        if (!snapshot.hasData) {
+          return Scaffold(
+            appBar: AppBar(title: Text(app.data.titles[widget.idx].display)),
+            body: const Center(child: CircularProgressIndicator()),
+          );
+        }
+        return _content(context, app, snapshot.data!);
+      },
+    );
+  }
+
+  Widget _content(BuildContext context, AppState app, Map<String, dynamic> d) {
     final c = app.data;
     final t = c.titles[widget.idx];
-    final d = app.detail(widget.idx);
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final entry = app.entryOf(widget.idx);
@@ -39,8 +70,8 @@ class _DetailPageState extends State<DetailPage> {
       children: [
         Hero(
           tag: 'cover${widget.idx}',
-          child: Cover(
-            t.cover,
+          child: Cover.show(
+            t,
             width: wide ? 180 : 120,
             height: wide ? 260 : 175,
             radius: 14,
@@ -609,7 +640,7 @@ class _Franchise extends StatelessWidget {
           ListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
-            leading: Cover(c.titles[o].cover, width: 32, height: 46, radius: 6),
+            leading: Cover.show(c.titles[o], width: 32, height: 46, radius: 6),
             title: Text(
               c.titles[o].display,
               maxLines: 1,
@@ -669,8 +700,8 @@ class _Similar extends StatelessWidget {
                   if (idx != null)
                     Padding(
                       padding: const EdgeInsets.only(right: 10),
-                      child: Cover(
-                        app.data.titles[idx].cover,
+                      child: Cover.show(
+                        app.data.titles[idx],
                         width: 36,
                         height: 52,
                         radius: 6,

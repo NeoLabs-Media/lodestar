@@ -134,7 +134,7 @@ class _LibraryPageState extends State<LibraryPage> {
               final t = app.data.titles[hits[i].idx];
               final e = app.entryOf(t.idx);
               return ListTile(
-                leading: Cover(t.cover, width: 40, height: 56, radius: 6),
+                leading: Cover.show(t, width: 40, height: 56, radius: 6),
                 title: Text(
                   t.display,
                   maxLines: 1,
@@ -257,7 +257,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   ),
                   onDismissed: (_) => app.remove(idx),
                   child: ListTile(
-                    leading: Cover(t.cover, width: 40, height: 56, radius: 6),
+                    leading: Cover.show(t, width: 40, height: 56, radius: 6),
                     title: Text(
                       t.display,
                       maxLines: 1,

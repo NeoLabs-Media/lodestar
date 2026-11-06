@@ -49,7 +49,10 @@ flutter test                # engine tests: personas, leave-one-out, search, cat
 Web build (what the GitHub Pages workflow runs):
 
 ```bash
-flutter build web --release --pwa-strategy=none --base-href /lodestar/
+flutter build web --release --no-web-resources-cdn --pwa-strategy=none --base-href /lodestar/
+python3 tools/prepare_web_catalog.py build/web/assets
 ```
+
+The web preparation step extracts full title descriptions into versioned, on-demand files and compresses the startup catalog. Deploy the entire `build/web` directory. The browser caches the startup catalog until its version changes; local development and native builds can still open the original database.
 
 <sub>Metadata courtesy of AniList, Kitsu and Wikipedia; covers load from their original hosts.</sub>

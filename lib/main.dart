@@ -58,7 +58,19 @@ class _HomeState extends State<Home> {
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: SelectableText('Failed to start:\n${app.error}'),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Lodestar could not finish starting.'),
+                const SizedBox(height: 12),
+                SelectableText(app.error!.split('\n').first),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: app.retryStartup,
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
           ),
         ),
       );

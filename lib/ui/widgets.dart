@@ -1,6 +1,5 @@
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:cached_network_image_platform_interface/cached_network_image_platform_interface.dart'
-    show ImageRenderMethodForWeb;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -11,15 +10,26 @@ class Cover extends StatelessWidget {
   /// Tests set this to render placeholders instead of loading network images.
   static bool offline = false;
   final String url;
+  final List<String> alternatives;
   final double width, height;
   final double radius;
   const Cover(
     this.url, {
     super.key,
+    this.alternatives = const [],
     this.width = 90,
     this.height = 130,
     this.radius = 12,
   });
+
+  Cover.show(
+    Show title, {
+    super.key,
+    this.width = 90,
+    this.height = 130,
+    this.radius = 12,
+  }) : url = title.cover,
+       alternatives = title.coverCandidates.skip(1).toList();
 
   @override
   Widget build(BuildContext context) {
@@ -36,20 +46,40 @@ class Cover extends StatelessWidget {
         color: cs.onSurfaceVariant.withValues(alpha: .5),
       ),
     );
-    if (url.isEmpty || offline) return ph;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: CachedNetworkImage(
-        imageUrl: url,
-        // The image CDN sends no CORS headers; on the web fall back to a plain <img> element.
-        imageRenderMethodForWeb: ImageRenderMethodForWeb.HtmlImage,
+    final urls = {
+      url.trim(),
+      ...alternatives.map((u) => u.trim()),
+    }.where((u) => u.isNotEmpty).toList();
+    if (urls.isEmpty || offline) return ph;
+    Widget image(int index) {
+      Widget next() => index + 1 < urls.length ? image(index + 1) : ph;
+      if (kIsWeb) {
+        // A real DOM <img> can display public CDN images without CORS headers.
+        // cached_network_image's HtmlImage path still decodes into a canvas.
+        return Image.network(
+          urls[index],
+          key: ValueKey(urls[index]),
+          webHtmlElementStrategy: WebHtmlElementStrategy.prefer,
+          width: width,
+          height: height,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => next(),
+        );
+      }
+      return CachedNetworkImage(
+        imageUrl: urls[index],
         width: width,
         height: height,
         fit: BoxFit.cover,
         fadeInDuration: const Duration(milliseconds: 180),
         placeholder: (_, __) => ph,
-        errorWidget: (_, __, ___) => ph,
-      ),
+        errorWidget: (_, __, ___) => next(),
+      );
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: image(0),
     );
   }
 }

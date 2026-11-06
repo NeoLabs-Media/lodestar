@@ -319,8 +319,8 @@ class _RatingTourPageState extends State<RatingTourPage> {
                         ? Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Cover(
-                                t.cover,
+                              Cover.show(
+                                t,
                                 width: 170,
                                 height: 245,
                                 radius: 14,
@@ -332,8 +332,8 @@ class _RatingTourPageState extends State<RatingTourPage> {
                         : Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Cover(
-                                t.cover,
+                              Cover.show(
+                                t,
                                 width: 100,
                                 height: 145,
                                 radius: 12,

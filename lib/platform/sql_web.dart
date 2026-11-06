@@ -11,7 +11,9 @@ CommonDatabase openFile(String path, {bool readOnly = false}) =>
 
 /// Opens a catalog.db held in memory (fetched as an asset) with sqlite3 compiled to WebAssembly.
 Future<CommonDatabase> openBytes(Uint8List bytes) async {
-  _sqlite ??= await WasmSqlite3.loadFromUrl(Uri.parse('sqlite3.wasm'));
+  _sqlite ??= await WasmSqlite3.loadFromUrl(
+    Uri.base.resolve('sqlite3.wasm'),
+  ).timeout(const Duration(seconds: 20));
   if (_fs == null) {
     _fs = InMemoryFileSystem();
     _sqlite!.registerVirtualFileSystem(_fs!, makeDefault: true);

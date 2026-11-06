@@ -481,7 +481,7 @@ class _TitleCard extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Cover(t.cover, width: 40, height: 58, radius: 3),
+            Cover.show(t, width: 40, height: 58, radius: 3),
             const SizedBox(width: 12),
             Flexible(
               child: Column(

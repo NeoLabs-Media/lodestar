@@ -307,6 +307,28 @@ class AssistantTools {
     ),
   ];
 
+  /// Resolve on-demand web details before using the synchronous tool formatter.
+  Future<ToolOutcome> callAsync(String name, String rawArgs) async {
+    if (name == 'get_title' && ctx.data.meta.containsKey('detail_base')) {
+      Map<String, dynamic> args;
+      try {
+        args = (jsonDecode(rawArgs) as Map).cast<String, dynamic>();
+      } catch (_) {
+        return call(name, rawArgs);
+      }
+      try {
+        final idx = _idx(args);
+        if (idx != null) await ctx.store.detailAsync(idx);
+      } catch (_) {
+        return const ToolOutcome({
+          'error': 'tool_failed',
+          'message': 'Title details could not be loaded. Try again.',
+        });
+      }
+    }
+    return call(name, rawArgs);
+  }
+
   /// Runs one tool call. Never throws: failures come back as `{"error": …}` data for the model.
   ToolOutcome call(String name, String rawArgs) {
     _libCache = null;

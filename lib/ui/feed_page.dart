@@ -64,9 +64,39 @@ class FeedPage extends StatelessWidget {
             ),
           ),
         if (hero == null && app.computing)
-          const SliverFillRemaining(
+          SliverFillRemaining(
             hasScrollBody: false,
-            child: Center(child: CircularProgressIndicator()),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircularProgressIndicator(value: app.computeProgress),
+                  const SizedBox(height: 16),
+                  Text(
+                    app.computeProgress == null
+                        ? 'Learning from your ratings…'
+                        : 'Preparing recommendations · ${(app.computeProgress! * 100).round()}%',
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (hero == null && app.recommendationError != null)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(app.recommendationError!),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: app.refresh,
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
           )
         else if (hero == null)
           const SliverFillRemaining(
@@ -547,8 +577,8 @@ class HeroCard extends StatelessWidget {
     );
     final poster = Hero(
       tag: 'cover${rec.idx}',
-      child: Cover(
-        t.cover,
+      child: Cover.show(
+        t,
         width: compact ? 112 : 250,
         height: compact ? 168 : 375,
         radius: 4,
@@ -711,8 +741,8 @@ class PosterCard extends StatelessWidget {
               children: [
                 Hero(
                   tag: 'cover${rec.idx}',
-                  child: Cover(
-                    t.cover,
+                  child: Cover.show(
+                    t,
                     width: double.infinity,
                     height: double.infinity,
                     radius: 4,

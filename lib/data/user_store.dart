@@ -15,6 +15,9 @@ abstract class UserStore {
 
   /// Points an entry at a new catalog id (used when the catalog's internal ids were renumbered).
   void relink(int oldId, int newId);
+
+  /// Moves all entries together, preserving swaps and writing storage once.
+  void relinkAll(Map<int, int> ids);
   String? setting(String key);
   void setSetting(String key, String value);
   void close();

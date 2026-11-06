@@ -89,8 +89,29 @@ class SqliteUserStore implements UserStore {
   void clear() => db.execute('DELETE FROM entry');
 
   @override
-  void relink(int oldId, int newId) =>
-      db.execute('UPDATE OR REPLACE entry SET id=? WHERE id=?', [newId, oldId]);
+  void relink(int oldId, int newId) => relinkAll({oldId: newId});
+
+  @override
+  void relinkAll(Map<int, int> ids) {
+    if (ids.isEmpty) return;
+    final moved = [
+      for (final e in all())
+        if (ids.containsKey(e.id)) e.withKey(e.key, id: ids[e.id]!),
+    ];
+    db.execute('BEGIN');
+    try {
+      for (final old in ids.keys) {
+        db.execute('DELETE FROM entry WHERE id=?', [old]);
+      }
+      for (final e in moved) {
+        put(e);
+      }
+      db.execute('COMMIT');
+    } catch (_) {
+      db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
 
   @override
   void remove(int id) => db.execute('DELETE FROM entry WHERE id=?', [id]);

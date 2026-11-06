@@ -18,6 +18,7 @@ import 'assistant/tools.dart';
 import 'data/backup.dart';
 import 'data/crunchyroll.dart';
 import 'platform/web_bridge.dart';
+import 'platform/catalog_asset.dart';
 import 'data/user_store.dart';
 import 'engine/catalog_data.dart';
 import 'engine/catalog_loader.dart';
@@ -144,6 +145,11 @@ class AppState extends ChangeNotifier {
   TasteModel? model;
   List<Rec> feed = [];
   bool computing = false;
+  double? computeProgress;
+  String? recommendationError;
+  bool _startupInProgress = false;
+  bool _hasUsers = false;
+  bool _hasCatalog = false;
   int _seq = 0;
 
   /// Bumped on every shuffle so the same state doesn't give an identical feed after "refresh".
@@ -164,18 +170,24 @@ class AppState extends ChangeNotifier {
       File(p.join(dir.path, 'catalog_custom.db')); // native only
 
   Future<void> init({String? supportDirOverride}) async {
+    if (_startupInProgress) return;
+    _startupInProgress = true;
     try {
       if (kIsWeb) {
         users = UserStore.open('');
+        _hasUsers = true;
         catalogSource = 'bundled';
-        await _stage('Downloading the catalog…');
-        final bytes = await rootBundle.load('catalog.db');
+        await _stage('Loading the catalog…');
+        final bytes = await loadCatalogAsset(
+          onStatus: (stage) {
+            loadStage = stage;
+            notifyListeners();
+          },
+        );
         await _stage(
           'Opening ${(bytes.lengthInBytes / 1e6).round()} MB of titles…',
         );
-        final opened = await CatalogStore.openBytes(
-          bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-        );
+        final opened = await CatalogStore.openBytes(bytes);
         await _stage('Getting your picks ready…');
         _attach(opened);
         _loadControls();
@@ -194,6 +206,7 @@ class AppState extends ChangeNotifier {
           : await getApplicationSupportDirectory();
       await dir.create(recursive: true);
       users = UserStore.open(p.join(dir.path, 'user.db'));
+      _hasUsers = true;
       catalogSource = users.setting('catalog_source') ?? 'bundled';
       catalogUrl = users.setting('catalog_url') ?? '';
       autoCheck = (users.setting('catalog_autocheck') ?? '1') == '1';
@@ -222,8 +235,30 @@ class AppState extends ChangeNotifier {
       await refresh();
     } catch (e, st) {
       error = '$e\n$st';
+      debugPrint('Lodestar startup failed: $e\n$st');
       notifyListeners();
+    } finally {
+      _startupInProgress = false;
     }
+  }
+
+  Future<void> retryStartup() async {
+    if (_startupInProgress) return;
+    _seq++;
+    _debounce?.cancel();
+    if (_hasCatalog) {
+      store.close();
+      _hasCatalog = false;
+    }
+    if (_hasUsers) {
+      users.close();
+      _hasUsers = false;
+    }
+    error = null;
+    ready = false;
+    computing = false;
+    computeProgress = null;
+    await init();
   }
 
   Future<CatalogStore> _openBundled() async {
@@ -248,12 +283,20 @@ class AppState extends ChangeNotifier {
     _assistant?.dispose(); // its tools hold the previous catalog
     _assistant = null;
     _chatControls = null;
+    _seq++;
+    feed = [];
+    model = null;
+    recommendationError = null;
     store = s;
+    _hasCatalog = true;
     data = s.data;
     recommender = Recommender(data);
     _search = null;
     importHints.clear();
     _reloadEntries();
+    recommender.restoreSimilarityCache(
+      users.setting('recommendation_similarity_v1'),
+    );
   }
 
   // ---- AI taste layer (separate from the learned weights; see engine/taste_layer.dart) ----
@@ -329,13 +372,14 @@ class AppState extends ChangeNotifier {
     _loadLayer();
     entries.clear();
     final backfill = <UserEntry>[];
+    final relinks = <int, int>{};
     for (var e in users.all()) {
       var i = data.idToIdx[e.id];
       if (i == null && e.key != null) {
         // the catalog was renumbered: find the title again by its stable key
         final j = data.keyToIdx[e.key];
         if (j != null && !entries.containsKey(j)) {
-          users.relink(e.id, data.titles[j].id);
+          relinks[e.id] = data.titles[j].id;
           e = e.withKey(e.key, id: data.titles[j].id);
           i = j;
         }
@@ -347,6 +391,7 @@ class AppState extends ChangeNotifier {
       }
       entries[i] = e;
     }
+    if (relinks.isNotEmpty) users.relinkAll(relinks);
     if (backfill.isNotEmpty) users.putAll(backfill);
   }
 
@@ -834,23 +879,57 @@ class AppState extends ChangeNotifier {
     if (!ready) return;
     final seq = ++_seq;
     computing = true;
+    recommendationError = null;
+    computeProgress = null;
     notifyListeners();
     await Future<void>.delayed(
       const Duration(milliseconds: 16),
     ); // let the UI paint first
-    recommender.alwaysHideWarnings = {
-      for (final e in entries.values)
-        if (e.status == EntryStatus.notInterested)
-          for (final r in e.reasons)
-            if (r.startsWith('h:content_warnings|'))
-              r.substring('h:content_warnings|'.length),
-    };
-    model = recommender.fit([for (final e in entries.values) e]);
-    final result = recommender.recommend(model!, controls, count: 60);
     if (seq != _seq) return;
-    feed = result;
-    computing = false;
-    notifyListeners();
+    try {
+      recommender.alwaysHideWarnings = {
+        for (final e in entries.values)
+          if (e.status == EntryStatus.notInterested)
+            for (final r in e.reasons)
+              if (r.startsWith('h:content_warnings|'))
+                r.substring('h:content_warnings|'.length),
+      };
+      model = recommender.fit([for (final e in entries.values) e]);
+      final result = await recommender.recommendAsync(
+        model!,
+        controls,
+        count: 60,
+        cancelled: () => seq != _seq,
+        onProgress: (value) {
+          if (seq != _seq) return;
+          if (computeProgress == null ||
+              value - computeProgress! >= .02 ||
+              value == 1) {
+            computeProgress = value;
+            notifyListeners();
+          }
+        },
+      );
+      if (seq != _seq) return;
+      feed = result;
+      computing = false;
+      computeProgress = null;
+      notifyListeners();
+      // Optional derived cache: quota/private-mode failures must never lose a feed.
+      try {
+        final cache = recommender.takeSimilarityCache();
+        if (cache != null) {
+          users.setSetting('recommendation_similarity_v1', cache);
+        }
+      } catch (_) {}
+    } catch (e, stack) {
+      if (seq != _seq) return;
+      computing = false;
+      computeProgress = null;
+      recommendationError = 'Could not prepare recommendations. Please retry.';
+      debugPrint('Recommendation preparation failed: $e\n$stack');
+      notifyListeners();
+    }
   }
 
   TasteSummary summary() =>
@@ -874,7 +953,7 @@ class AppState extends ChangeNotifier {
   }
 
   /// Detail JSON for the detail screen.
-  Map<String, dynamic> detail(int idx) => store.detail(idx);
+  Future<Map<String, dynamic>> detailAsync(int idx) => store.detailAsync(idx);
 
   String get catalogInfo =>
       '${data.n} titles · built ${data.meta['built_at']} · ${data.meta['model']}';

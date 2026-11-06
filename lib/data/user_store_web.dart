@@ -32,7 +32,6 @@ class WebUserStore implements UserStore {
 
   void _flush() {
     web.window.localStorage.setItem(_entriesKey, jsonEncode(_entries));
-    web.window.localStorage.setItem(_settingsKey, jsonEncode(_settings));
   }
 
   @override
@@ -82,9 +81,20 @@ class WebUserStore implements UserStore {
   }
 
   @override
-  void relink(int oldId, int newId) {
-    final v = _entries.remove('$oldId');
-    if (v != null) _entries['$newId'] = v;
+  void relink(int oldId, int newId) => relinkAll({oldId: newId});
+
+  @override
+  void relinkAll(Map<int, int> ids) {
+    if (ids.isEmpty) return;
+    final moved = {
+      for (final e in ids.entries)
+        if (_entries.containsKey('${e.key}'))
+          '${e.value}': _entries['${e.key}'],
+    };
+    for (final old in ids.keys) {
+      _entries.remove('$old');
+    }
+    _entries.addAll(moved);
     _flush();
   }
 
@@ -100,7 +110,7 @@ class WebUserStore implements UserStore {
   @override
   void setSetting(String key, String value) {
     _settings[key] = value;
-    _flush();
+    web.window.localStorage.setItem(_settingsKey, jsonEncode(_settings));
   }
 
   @override

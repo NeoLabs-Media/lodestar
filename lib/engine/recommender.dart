@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'catalog_data.dart';
@@ -6,6 +7,7 @@ import 'categories.dart';
 import 'filters.dart';
 import 'labels.dart';
 import 'taste_layer.dart';
+import 'ridge.dart';
 
 enum EntryStatus { watched, planned, notInterested, ignored }
 
@@ -235,6 +237,62 @@ class Recommender {
   static const _facetScale = 0.8;
   Recommender(this.c);
 
+  Set<int> _similarityWatched = {};
+  Map<int, double> _watchedSimilarity = {};
+  bool _similarityDirty = false;
+
+  void _useWatched(Set<int> watched) {
+    if (watched.length == _similarityWatched.length &&
+        watched.containsAll(_similarityWatched)) {
+      return;
+    }
+    _similarityWatched = Set.of(watched);
+    _watchedSimilarity = {};
+    _similarityDirty = true;
+  }
+
+  /// Reuse exact duplicate-similarity calculations across browser restarts.
+  /// The versioned detail path identifies the complete catalog snapshot.
+  void restoreSimilarityCache(String? raw) {
+    final catalog = c.meta['detail_base'];
+    if (raw == null || catalog == null) return;
+    try {
+      final cache = jsonDecode(raw) as Map;
+      if (cache['catalog'] != catalog) return;
+      final watched = (cache['watched'] as List).cast<int>().toSet();
+      final values = (cache['values'] as Map).map(
+        (key, value) =>
+            MapEntry(int.parse(key as String), (value as num).toDouble()),
+      );
+      if (watched.any((i) => i < 0 || i >= c.n) ||
+          values.entries.any(
+            (e) =>
+                e.key < 0 ||
+                e.key >= c.n ||
+                !e.value.isFinite ||
+                e.value < 0 ||
+                e.value > 1.00001,
+          )) {
+        return;
+      }
+      _similarityWatched = watched;
+      _watchedSimilarity = values;
+    } catch (_) {}
+  }
+
+  String? takeSimilarityCache() {
+    final catalog = c.meta['detail_base'];
+    if (!_similarityDirty || catalog == null) return null;
+    _similarityDirty = false;
+    return jsonEncode({
+      'catalog': catalog,
+      'watched': _similarityWatched.toList(),
+      'values': {
+        for (final e in _watchedSimilarity.entries) '${e.key}': e.value,
+      },
+    });
+  }
+
   // --- feature rows ------------------------------------------------------
   // Facet row = idf-weighted facet weights, L2-normalised, scaled.
   double _facetNorm(int idx) {
@@ -398,27 +456,16 @@ class Recommender {
     for (var f = 0; f < F; f++) {
       cFac[f] /= absSum;
     }
-    // ridge: alpha = (K + lambda I)^-1 y ; w = sum alpha_a phi_a
-    final K = List.generate(m, (_) => List<double>.filled(m, 0));
-    for (var a = 0; a < m; a++) {
-      for (var b = a; b < m; b++) {
-        var dot = 0.0;
-        for (var d = 0; d < D; d++) {
-          dot += c.dimZ[ids[a] * D + d] * c.dimZ[ids[b] * D + d];
-        }
-        dot *= sq * sq;
-        final ra = rows[a], rb = rows[b];
-        final (small, large) = ra.length < rb.length ? (ra, rb) : (rb, ra);
-        small.forEach((fid, v) {
-          final o = large[fid];
-          if (o != null) dot += v * o;
-        });
-        K[a][b] = dot;
-        K[b][a] = dot;
-      }
-      K[a][a] += 0.6;
-    }
-    final alpha = _solveSpd(K, y);
+    // Matrix-free ridge keeps all ratings without allocating an m×m matrix
+    // or doing a cubic Cholesky factorization on every startup.
+    final features = [
+      for (var a = 0; a < m; a++)
+        <int, double>{
+          for (var d = 0; d < D; d++) d: c.dimZ[ids[a] * D + d] * sq,
+          for (final e in rows[a].entries) D + e.key: e.value,
+        },
+    ];
+    final alpha = solveRidgeDual(features, y, D + F, lambda: 0.6);
     final rDim = Float32List(D), rFac = Float32List(F);
     for (var a = 0; a < m; a++) {
       final al = alpha[a];
@@ -543,42 +590,6 @@ class Recommender {
     }
     final mu = s / cnt;
     return math.max(math.sqrt(math.max(s2 / cnt - mu * mu, 0)), 1e-6);
-  }
-
-  /// Solve (A) x = b for symmetric positive definite A via Cholesky.
-  List<double> _solveSpd(List<List<double>> a, List<double> b) {
-    final n = b.length;
-    final l = List.generate(n, (_) => List<double>.filled(n, 0));
-    for (var i = 0; i < n; i++) {
-      for (var j = 0; j <= i; j++) {
-        var sum = a[i][j];
-        for (var k = 0; k < j; k++) {
-          sum -= l[i][k] * l[j][k];
-        }
-        if (i == j) {
-          l[i][i] = math.sqrt(math.max(sum, 1e-9));
-        } else {
-          l[i][j] = sum / l[j][j];
-        }
-      }
-    }
-    final z = List<double>.filled(n, 0);
-    for (var i = 0; i < n; i++) {
-      var sum = b[i];
-      for (var k = 0; k < i; k++) {
-        sum -= l[i][k] * z[k];
-      }
-      z[i] = sum / l[i][i];
-    }
-    final x = List<double>.filled(n, 0);
-    for (var i = n - 1; i >= 0; i--) {
-      var sum = z[i];
-      for (var k = i + 1; k < n; k++) {
-        sum -= l[k][i] * x[k];
-      }
-      x[i] = sum / l[i][i];
-    }
-    return x;
   }
 
   // --- scoring ----------------------------------------------------------------
@@ -849,6 +860,56 @@ class Recommender {
     bool diversify = true,
   }) {
     final scored = _rank(m, ctl);
+    return _finishRecommendations(
+      scored,
+      m,
+      ctl,
+      count: count,
+      diversify: diversify,
+    );
+  }
+
+  Future<List<Rec>> recommendAsync(
+    TasteModel m,
+    Controls ctl, {
+    int count = 40,
+    bool diversify = true,
+    bool Function()? cancelled,
+    void Function(double)? onProgress,
+  }) async {
+    final scored = <_Cand>[];
+    var processed = 0;
+    final slice = Stopwatch()..start();
+    for (final candidate in _rankCandidates(m, ctl)) {
+      if (cancelled?.call() ?? false) return [];
+      if (candidate != null) scored.add(candidate);
+      processed++;
+      if (slice.elapsedMilliseconds >= 8) {
+        onProgress?.call(processed / c.n);
+        await Future<void>.delayed(Duration.zero);
+        if (cancelled?.call() ?? false) return [];
+        slice.reset();
+      }
+    }
+    if (cancelled?.call() ?? false) return [];
+    scored.sort((a, b) => b.score.compareTo(a.score));
+    onProgress?.call(1);
+    return _finishRecommendations(
+      scored,
+      m,
+      ctl,
+      count: count,
+      diversify: diversify,
+    );
+  }
+
+  List<Rec> _finishRecommendations(
+    List<_Cand> scored,
+    TasteModel m,
+    Controls ctl, {
+    required int count,
+    required bool diversify,
+  }) {
     final pool = scored.take(300).toList();
     // a mixed catalog browsed as "all media": do not let one type crowd out the others
     final balance = c.kinds.length > 1 && ctl.kinds.length != 1;
@@ -869,14 +930,24 @@ class Recommender {
   ];
 
   List<_Cand> _rank(TasteModel m, Controls ctl) {
+    final out = _rankCandidates(m, ctl).whereType<_Cand>().toList();
+    out.sort((a, b) => b.score.compareTo(a.score));
+    return out;
+  }
+
+  Iterable<_Cand?> _rankCandidates(TasteModel m, Controls ctl) sync* {
+    _useWatched(m.watched);
+    final similarities = _watchedSimilarity;
     final n = c.n;
     final sc = _baseScores(m);
     final qm = _meanStd(c.qual);
     final embStats = _meanStd(sc.emb), featStats = _meanStd(sc.feat);
     final g = ctl.obscurity;
-    final out = <_Cand>[];
     for (var i = 0; i < n; i++) {
-      if (m.seen.contains(i) || !_passes(i, ctl)) continue;
+      if (m.seen.contains(i) || !_passes(i, ctl)) {
+        yield null;
+        continue;
+      }
       final ze = m.taste == null
           ? 0.0
           : _z(sc.emb[i], embStats.$1, embStats.$2);
@@ -901,11 +972,15 @@ class Recommender {
         }
       }
       if (m.taste != null) {
-        var mx = 0.0;
-        for (final w in m.watched) {
-          final cs = c.cosine(i, w);
-          if (cs > mx) mx = cs;
-        }
+        final mx = similarities.putIfAbsent(i, () {
+          _similarityDirty = true;
+          var maximum = 0.0;
+          for (final w in m.watched) {
+            final value = c.cosineAbove(i, w, math.max(0.9, maximum));
+            if (value > maximum) maximum = value;
+          }
+          return maximum;
+        });
         if (mx > 0.9) pen += 0.8 * (mx - 0.9) / 0.1 + 0.3;
       }
       // tags the user explicitly flagged as disliked: strong, independent of how well the rest matches
@@ -930,20 +1005,16 @@ class Recommender {
           qualTerm -
           pen * 1.4 +
           (m.hasSignal ? 0 : 0.8 * zq - 1.5 * obsC * (1 - g));
-      out.add(
-        _Cand(
-          i,
-          fin + (_rules.isEmpty ? 0 : layerAdjust(i)),
-          base,
-          ze,
-          zf,
-          seqOf,
-          preOf,
-        ),
+      yield _Cand(
+        i,
+        fin + (_rules.isEmpty ? 0 : layerAdjust(i)),
+        base,
+        ze,
+        zf,
+        seqOf,
+        preOf,
       );
     }
-    out.sort((a, b) => b.score.compareTo(a.score));
-    return out;
   }
 
   List<_Cand> _mmr(

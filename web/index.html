@@ -36,19 +36,32 @@
     html,body{margin:0;background:#0D0D0C}
     #splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#8F8A7E;font:500 13px/1.4 system-ui,sans-serif;letter-spacing:.04em;transition:opacity .35s ease}
     #splash b{color:#E3B65B;font-size:44px;font-weight:400;animation:pulse 2.2s ease-in-out infinite}
+    #startup-retry{padding:9px 16px;border:1px solid #8F8A7E;border-radius:6px;background:#26241f;color:#ECE7DC;cursor:pointer}
     #splash h1{margin:0;font:400 28px Georgia,serif;color:#ECE7DC;letter-spacing:.01em}
     #splash .bar{width:180px;height:2px;background:#26241f;overflow:hidden;margin-top:10px}
     #splash .bar i{display:block;width:40%;height:100%;background:#E3B65B;animation:slide 1.3s ease-in-out infinite}
     @keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
     @keyframes pulse{0%,100%{opacity:.65}50%{opacity:1}}
   </style>
-  <!-- start downloading the catalog while the app code is still loading -->
-  <link rel="preload" href="assets/catalog.db" as="fetch" crossorigin="anonymous">
   <link rel="manifest" href="manifest.json">
 </head>
 <body>
-  <div id="splash"><b>&#10022;</b><h1>Lodestar</h1><div class="bar"><i></i></div><span>Loading &middot; the first visit downloads the catalog, later visits are fast</span></div>
+  <div id="splash"><b>&#10022;</b><h1>Lodestar</h1><div class="bar"><i></i></div><span id="startup-status">Loading the app…</span><button id="startup-retry" hidden onclick="location.reload()">Retry startup</button></div>
   <script>window.addEventListener("flutter-first-frame",function(){var s=document.getElementById("splash");if(!s)return;s.style.opacity=0;setTimeout(function(){s.remove()},400)});</script>
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    function startupFailed(message) {
+      var status = document.getElementById('startup-status');
+      var retry = document.getElementById('startup-retry');
+      if (status) status.textContent = message;
+      if (retry) retry.hidden = false;
+    }
+    setTimeout(function () {
+      startupFailed('The app is taking longer than expected. Check your connection or retry.');
+    }, 30000);
+    window.addEventListener('unhandledrejection', function () {
+      startupFailed('The app could not finish starting. Check your connection and retry.');
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async onerror="startupFailed('The app could not be downloaded. Check your connection and retry.')"></script>
 </body>
 </html>
