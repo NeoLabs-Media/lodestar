@@ -773,6 +773,15 @@ class AppState extends ChangeNotifier {
     return const {'sheet', 'snackbar', 'never'}.contains(v) ? v! : 'sheet';
   }
 
+  /// Feed order: true = a deliberately varied mix (default), false = purely by match %.
+  bool get diversifyFeed => users.setting('feed_diversify') != '0';
+
+  void setDiversifyFeed(bool v) {
+    if (v == diversifyFeed) return;
+    users.setSetting('feed_diversify', v ? '1' : '0');
+    _changed();
+  }
+
   void setAskWhyMode(String v) {
     users.setSetting('ask_why', v);
     notifyListeners();
@@ -899,6 +908,7 @@ class AppState extends ChangeNotifier {
         model!,
         controls,
         count: 60,
+        diversify: diversifyFeed,
         cancelled: () => seq != _seq,
         onProgress: (value) {
           if (seq != _seq) return;

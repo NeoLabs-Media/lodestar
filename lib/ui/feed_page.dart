@@ -127,13 +127,8 @@ class FeedPage extends StatelessWidget {
                     style: Atlas.serif(size: wide ? 28 : 22),
                   ),
                   const SizedBox(width: 14),
-                  Text(
-                    'DIVERSE ON PURPOSE',
-                    style: Atlas.kicker.copyWith(
-                      color: Atlas.faint,
-                      fontSize: 10.5,
-                    ),
-                  ),
+                  const Spacer(),
+                  const _OrderSwitch(),
                 ],
               ),
             ),
@@ -270,6 +265,29 @@ class _Header extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "Diverse on purpose" (varied mix) or "Best match first" (pure sort by match %).
+class _OrderSwitch extends StatelessWidget {
+  const _OrderSwitch();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    return SegmentedButton<bool>(
+      showSelectedIcon: false,
+      style: const ButtonStyle(
+        visualDensity: VisualDensity.compact,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      segments: const [
+        ButtonSegment(value: true, label: Text('Diverse')),
+        ButtonSegment(value: false, label: Text('Best match')),
+      ],
+      selected: {app.diversifyFeed},
+      onSelectionChanged: (v) => app.setDiversifyFeed(v.first),
     );
   }
 }
