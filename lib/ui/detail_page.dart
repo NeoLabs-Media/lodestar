@@ -8,6 +8,7 @@ import '../engine/catalog_data.dart';
 import '../engine/labels.dart';
 import '../engine/recommender.dart';
 import 'rating_sheet.dart';
+import 'seerr.dart';
 import 'not_for_me.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -153,6 +154,7 @@ class _DetailPageState extends State<DetailPage> {
                     ),
                 ],
               ),
+              SeerrButton(app: app, title: t),
             ],
           ),
         ),

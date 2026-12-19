@@ -28,6 +28,34 @@
 3. **Get a feed of unwatched picks**: filter by media type, category and mood, plus options that fit what you're browsing (anime: format, episodes, studio · movies: runtime, decade, director, country · TV: seasons, status, network). Each type remembers its own filters.
 4. **Check your taste profile**: a plain-language summary that updates as you rate.
 
+## Jellyfin sync
+
+Settings → Jellyfin. Your browser (or the app) talks straight to your own server (Jellyfin 10.9+), signed in with Quick Connect or your password. The password is not stored.
+
+| Lodestar | Jellyfin |
+|---|---|
+| Watched | Played |
+| Rating | Your rating (stored by Jellyfin, not shown in its web player) |
+| Planned | Favourite that is not played yet (can be switched off) |
+
+- The first sync shows a preview and only adds, in both directions. After that, the side that changed wins; if both did, Lodestar wins.
+- It syncs when the app opens, a few seconds after you change something, and every 10 minutes.
+- Episode history is never erased, and partly watched series are never marked fully played. Ratings, reasons and notes you typed are not removed by an unmark on the server, and a cleared rating is not synced (Jellyfin cannot clear one).
+- Automatic sync pauses for review if it would remove or unmark more than 10 titles.
+- Titles match by AniList, MyAnimeList, TMDB or IMDb id, then by exact title and year. Anything ambiguous is listed as unmatched.
+- "Not for me" and "Ignore" stay in Lodestar.
+
+**Web app and `http://` servers:** the hosted page is `https`, so a plain `http` server is reachable only from Chrome or Edge, by private IP or `.local` name, after you allow local network access. Other browsers need an `https` server address.
+
+## Seerr requests
+
+Settings → Seerr. A title page then gets a request button.
+
+- **Address only:** it opens that movie or series in your Seerr, where you press Request. Works in any browser.
+- **Address and API key:** it requests from inside Lodestar (all seasons or the first one), after a confirmation. This works in the macOS and iOS apps. Seerr sends no CORS headers, so the web app can only do it behind a proxy that adds them. The key has full control of Seerr and is stored on the device only.
+
+Movies and series open by TMDB id. Anime has none in the catalog, so it goes through Seerr's search, and you pick the result if there is no single exact match.
+
 ## The catalog
 
 Every title carries a hand-built *deep profile*, not just tags:

@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import 'jellyfin_page.dart';
+import 'seerr.dart';
 import 'theme.dart';
 import '../assistant/llm.dart';
 import '../assistant/settings.dart';
@@ -464,6 +466,35 @@ class _SettingsPageState extends State<SettingsPage> {
                             style: TextStyle(color: cs.primary),
                           ),
                         ),
+                    ]),
+                    _card('Jellyfin', Icons.dns_outlined, [
+                      Text(
+                        'Two-way sync with your own server: watched, ratings and your watchlist.',
+                        style: TextStyle(
+                          color: cs.onSurfaceVariant,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FilledButton.tonalIcon(
+                          key: const ValueKey('open-jellyfin'),
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ChangeNotifierProvider.value(
+                                value: app,
+                                child: const JellyfinPage(),
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.sync),
+                          label: const Text('Set up Jellyfin sync'),
+                        ),
+                      ),
+                    ]),
+                    _card('Seerr', Icons.add_to_queue, [
+                      SeerrSettings(app: app),
                     ]),
                     _aiCard(app, cs),
                     if (!kIsWeb)

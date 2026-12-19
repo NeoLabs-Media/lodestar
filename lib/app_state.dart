@@ -27,6 +27,8 @@ import 'platform/sql.dart' as sql;
 import 'engine/recommender.dart';
 import 'engine/taste_layer.dart';
 import 'engine/search.dart';
+import 'jellyfin/controller.dart';
+import 'seerr/service.dart';
 
 class AppState extends ChangeNotifier {
   late CatalogStore store;
@@ -49,6 +51,12 @@ class AppState extends ChangeNotifier {
   }
 
   late UserStore users;
+
+  /// Optional two-way sync with the user's Jellyfin server.
+  late final jellyfin = JellyfinSync(this);
+
+  /// Optional requests to the user's Seerr.
+  late final seerr = SeerrService(this);
 
   // ---- optional AI assistant ----
   late AiSettings ai = AiSettings(users);
@@ -198,6 +206,7 @@ class AppState extends ChangeNotifier {
         } catch (_) {}
         ready = true;
         notifyListeners();
+        jellyfin.load();
         await refresh();
         return;
       }
@@ -231,6 +240,7 @@ class AppState extends ChangeNotifier {
       ready = true;
       notifyListeners();
       _dailyBackup();
+      jellyfin.load();
       if (catalogUrl.isNotEmpty && autoCheck) unawaited(checkForUpdate());
       await refresh();
     } catch (e, st) {
@@ -246,6 +256,7 @@ class AppState extends ChangeNotifier {
     if (_startupInProgress) return;
     _seq++;
     _debounce?.cancel();
+    jellyfin.stop();
     if (_hasCatalog) {
       store.close();
       _hasCatalog = false;
@@ -643,6 +654,7 @@ class AppState extends ChangeNotifier {
     final res = parseBackup(json, data, search);
     if (replace) users.clear();
     users.putAll(res.entries);
+    jellyfin.forget();
     final ob = double.tryParse(res.settings['obscurity'] ?? '');
     if (ob != null) {
       controls.obscurity = ob;
@@ -722,6 +734,7 @@ class AppState extends ChangeNotifier {
     );
     entries[idx] = e;
     users.put(e);
+    jellyfin.localChanged();
     if (recompute) {
       _changed();
     } else {
@@ -746,6 +759,7 @@ class AppState extends ChangeNotifier {
   void removeQuiet(int idx) {
     entries.remove(idx);
     users.remove(data.titles[idx].id);
+    jellyfin.localChanged();
     notifyListeners();
   }
 
@@ -764,6 +778,7 @@ class AppState extends ChangeNotifier {
     );
     entries[idx] = e;
     users.put(e);
+    jellyfin.localChanged();
     _changed();
   }
 
@@ -803,12 +818,14 @@ class AppState extends ChangeNotifier {
     );
     entries[idx] = e;
     users.put(e);
+    jellyfin.localChanged();
     _changed();
   }
 
   void remove(int idx) {
     entries.remove(idx);
     users.remove(data.titles[idx].id);
+    jellyfin.localChanged();
     _changed();
   }
 
@@ -842,6 +859,24 @@ class AppState extends ChangeNotifier {
       toSave.add(ne);
     }
     users.putAll(toSave);
+    jellyfin.localChanged();
+    _changed();
+  }
+
+  /// Entries changed by a sync, by catalog index (null = removed).
+  void applySync(Map<int, UserEntry?> changes) {
+    if (changes.isEmpty) return;
+    final put = <UserEntry>[];
+    for (final MapEntry(key: idx, value: e) in changes.entries) {
+      if (e == null) {
+        entries.remove(idx);
+        users.remove(data.titles[idx].id);
+      } else {
+        entries[idx] = e;
+        put.add(e);
+      }
+    }
+    users.putAll(put);
     _changed();
   }
 
