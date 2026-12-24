@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -28,10 +30,11 @@ class FeedPage extends StatelessWidget {
         SliverToBoxAdapter(
           child: _Header(wide: wide, pad: pad),
         ),
+        SliverToBoxAdapter(child: _ModeSwitch(pad: pad)),
         SliverToBoxAdapter(child: _CategoryStrip(pad: pad)),
         if (app.newTitlesNotice > 0)
           SliverToBoxAdapter(child: _NewTitlesNotice(pad: pad)),
-        if (noSignal)
+        if (noSignal && !app.rewatchMode)
           SliverToBoxAdapter(
             child: Padding(
               padding: EdgeInsets.fromLTRB(pad, 22, pad, 0),
@@ -99,9 +102,21 @@ class FeedPage extends StatelessWidget {
             ),
           )
         else if (hero == null)
-          const SliverFillRemaining(
+          SliverFillRemaining(
             hasScrollBody: false,
-            child: Center(child: Text('Nothing matches these filters.')),
+            child: Center(
+              child: Padding(
+                padding: EdgeInsets.all(pad),
+                child: Text(
+                  !app.rewatchMode
+                      ? 'Nothing matches these filters.'
+                      : app.hasRewatchable
+                      ? 'Nothing you liked matches these filters.'
+                      : 'Nothing to rewatch yet. Titles you rate 7 or higher show up here.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
           )
         else ...[
           SliverToBoxAdapter(
@@ -122,12 +137,15 @@ class FeedPage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.baseline,
                 textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(
-                    'More for tonight',
-                    style: Atlas.serif(size: wide ? 28 : 22),
+                  Expanded(
+                    child: Text(
+                      app.rewatchMode
+                          ? 'Also worth another go'
+                          : 'More for tonight',
+                      style: Atlas.serif(size: wide ? 28 : 22),
+                    ),
                   ),
                   const SizedBox(width: 14),
-                  const Spacer(),
                   const _OrderSwitch(),
                 ],
               ),
@@ -180,12 +198,16 @@ class _Header extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    n > 0 ? 'TUNED ON $n TITLES' : 'GETTING TO KNOW YOU',
+                    app.rewatchMode
+                        ? 'FROM WHAT YOU LIKED'
+                        : n > 0
+                        ? 'TUNED ON $n TITLES'
+                        : 'GETTING TO KNOW YOU',
                     style: Atlas.kicker,
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    'Picked for you',
+                    app.rewatchMode ? 'Watch it again' : 'Picked for you',
                     style: Atlas.serif(size: wide ? 56 : 38, height: 1),
                   ),
                 ],
@@ -247,7 +269,9 @@ class _Header extends StatelessWidget {
                 rec: r,
                 compact: MediaQuery.sizeOf(context).width < 700,
                 popOnAction: true,
-                label: 'Off the beaten path',
+                label: app.rewatchMode
+                    ? 'Worth another go'
+                    : 'Off the beaten path',
               ),
               const SizedBox(height: 4),
               Align(
@@ -263,6 +287,33 @@ class _Header extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// New recommendations, or liked titles to see again.
+class _ModeSwitch extends StatelessWidget {
+  final double pad;
+  const _ModeSwitch({required this.pad});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(pad, 16, pad, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: SegmentedButton<bool>(
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const [
+            ButtonSegment(value: false, label: Text('Discover')),
+            ButtonSegment(value: true, label: Text('Rewatch')),
+          ],
+          selected: {app.rewatchMode},
+          onSelectionChanged: (v) => app.setRewatchMode(v.first),
         ),
       ),
     );
@@ -504,6 +555,29 @@ class _TextAct extends StatelessWidget {
   );
 }
 
+/// The user's own rating, shown on rewatch picks where a match % would mean nothing.
+class _YourRating extends StatelessWidget {
+  final double rating;
+  final double size;
+  const _YourRating(this.rating, {required this.size});
+  @override
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.baseline,
+    textBaseline: TextBaseline.alphabetic,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        rating == rating.roundToDouble() ? '${rating.toInt()}' : '$rating',
+        style: Atlas.serif(size: size, height: .9, color: Atlas.accent),
+      ),
+      Text(
+        '/10',
+        style: TextStyle(fontSize: max(11, size * .24), color: Atlas.muted),
+      ),
+    ],
+  );
+}
+
 /// The top pick: poster, big match numeral, serif title and the full explanation.
 class HeroCard extends StatelessWidget {
   final Rec rec;
@@ -526,7 +600,20 @@ class HeroCard extends StatelessWidget {
       if (popOnAction) Navigator.pop(context);
     }
 
-    final actions = Wrap(
+    final rewatchActions = Wrap(
+      spacing: 10,
+      runSpacing: 8,
+      children: [
+        FilledButton(
+          onPressed: () {
+            done();
+            showRatingSheet(context, rec.idx);
+          },
+          child: const Text('I rewatched this'),
+        ),
+      ],
+    );
+    final discoverActions = Wrap(
       spacing: 10,
       runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -561,6 +648,7 @@ class HeroCard extends StatelessWidget {
         ),
       ],
     );
+    final actions = rec.yourRating != null ? rewatchActions : discoverActions;
     final why = Text.rich(
       TextSpan(
         children: [
@@ -640,6 +728,8 @@ class HeroCard extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               if (rec.match > 0) _Match(rec.match, size: 54),
+                              if (rec.yourRating != null)
+                                _YourRating(rec.yourRating!, size: 54),
                               const SizedBox(height: 10),
                               Text(
                                 t.display,
@@ -683,10 +773,12 @@ class HeroCard extends StatelessWidget {
                               textBaseline: TextBaseline.alphabetic,
                               children: [
                                 if (rec.match > 0) _Match(rec.match, size: 96),
+                                if (rec.yourRating != null)
+                                  _YourRating(rec.yourRating!, size: 96),
                                 const SizedBox(width: 14),
                                 Flexible(
                                   child: Text(
-                                    'MATCH  ·  ${(label ?? 'YOUR TOP PICK').toUpperCase()}${app.data.kinds.length > 1 ? '  ·  ${kindLabel(t.kind).toUpperCase()}' : ''}',
+                                    '${rec.yourRating != null ? 'YOUR RATING' : 'MATCH'}  ·  ${(label ?? 'YOUR TOP PICK').toUpperCase()}${app.data.kinds.length > 1 ? '  ·  ${kindLabel(t.kind).toUpperCase()}' : ''}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: Atlas.kicker,
@@ -791,7 +883,10 @@ class PosterCard extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              _Match(rec.match, size: wide ? 24 : 19),
+              if (rec.yourRating != null)
+                _YourRating(rec.yourRating!, size: wide ? 24 : 19)
+              else
+                _Match(rec.match, size: wide ? 24 : 19),
             ],
           ),
           const SizedBox(height: 6),
@@ -826,24 +921,33 @@ class PosterCard extends StatelessWidget {
               border: Border(top: BorderSide(color: Atlas.hair)),
             ),
             child: Row(
-              children: [
-                _TextAct(
-                  'Watched',
-                  () => showRatingSheet(context, rec.idx),
-                  strong: true,
-                  align: TextAlign.left,
-                ),
-                _TextAct(
-                  'Plan',
-                  () => app.setStatus(rec.idx, EntryStatus.planned),
-                ),
-                _TextAct('Pass', () => notForMe(context, rec.idx)),
-                _TextAct(
-                  'Ignore',
-                  () => app.setStatus(rec.idx, EntryStatus.ignored),
-                  align: TextAlign.right,
-                ),
-              ],
+              children: rec.yourRating != null
+                  ? [
+                      _TextAct(
+                        'Rewatched',
+                        () => showRatingSheet(context, rec.idx),
+                        strong: true,
+                        align: TextAlign.left,
+                      ),
+                    ]
+                  : [
+                      _TextAct(
+                        'Watched',
+                        () => showRatingSheet(context, rec.idx),
+                        strong: true,
+                        align: TextAlign.left,
+                      ),
+                      _TextAct(
+                        'Plan',
+                        () => app.setStatus(rec.idx, EntryStatus.planned),
+                      ),
+                      _TextAct('Pass', () => notForMe(context, rec.idx)),
+                      _TextAct(
+                        'Ignore',
+                        () => app.setStatus(rec.idx, EntryStatus.ignored),
+                        align: TextAlign.right,
+                      ),
+                    ],
             ),
           ),
         ],

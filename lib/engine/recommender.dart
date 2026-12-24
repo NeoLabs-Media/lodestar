@@ -148,6 +148,7 @@ class Rec {
   final int? anchor; // watched title that explains the match
   final bool gem;
   final List<String> tags;
+  final double? yourRating; // set for rewatch picks: the user already saw it
   Rec(
     this.idx,
     this.score,
@@ -155,8 +156,9 @@ class Rec {
     this.why,
     this.anchor,
     this.gem,
-    this.tags,
-  );
+    this.tags, {
+    this.yourRating,
+  });
 }
 
 class DimPref {
@@ -1065,6 +1067,82 @@ class Recommender {
     return chosen;
   }
 
+  /// The lowest rating that counts as "liked" for rewatch picks.
+  static const rewatchMinRating = 7.0;
+
+  /// Watched titles worth seeing again, best first: mostly the user's own rating, plus how well the title
+  /// fits their taste today and how long ago it was last logged. Obeys the same filters as the feed.
+  List<Rec> rewatch(
+    TasteModel m,
+    Controls ctl, {
+    int count = 40,
+    bool diversify = true,
+    DateTime? now,
+  }) {
+    final ids = [
+      for (final e in m.byIdx.entries)
+        if (e.value.status == EntryStatus.watched &&
+            (e.value.rating ?? 0) >= rewatchMinRating &&
+            _passes(e.key, ctl))
+          e.key,
+    ];
+    if (ids.isEmpty) return const [];
+    final at = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    final sc = _baseScores(m);
+    final embStats = _meanStd(sc.emb), featStats = _meanStd(sc.feat);
+    final pool = <_Cand>[];
+    for (final i in ids) {
+      final u = m.byIdx[i]!;
+      final ze = m.taste == null
+          ? 0.0
+          : _z(sc.emb[i], embStats.$1, embStats.$2);
+      final zf = _z(sc.feat[i], featStats.$1, featStats.$2);
+      final fit = (0.9 * ze + 1.0 * zf) / 1.9;
+      // 0 right after logging, full after a year
+      final rested = ((at - u.updatedAt) / _yearMs).clamp(0.0, 1.0);
+      final score =
+          1.0 * (u.rating! - rewatchMinRating) +
+          0.6 * fit +
+          0.8 * rested +
+          (_rules.isEmpty ? 0 : layerAdjust(i));
+      pool.add(_Cand(i, score, fit, ze, zf, -1, -1));
+    }
+    pool.sort((a, b) => b.score.compareTo(a.score));
+    final chosen = diversify
+        ? _mmr(
+            pool.take(300).toList(),
+            m,
+            count,
+            balance: c.kinds.length > 1 && ctl.kinds.length != 1,
+          )
+        : pool.take(count).toList();
+    final use = <int, int>{};
+    return [for (final s in chosen) _toRewatchRec(s, m, at, use)];
+  }
+
+  static const _yearMs = 365 * 24 * 60 * 60 * 1000;
+
+  Rec _toRewatchRec(_Cand cand, TasteModel m, int at, Map<int, int> anchorUse) {
+    final u = m.byIdx[cand.idx]!;
+    final (why, anchor, tags) = explain(cand.idx, m, anchorUse: anchorUse);
+    final months = (at - u.updatedAt) ~/ (_yearMs ~/ 12);
+    final ago = months < 2
+        ? ''
+        : months < 24
+        ? ', logged $months months ago'
+        : ', logged ${months ~/ 12} years ago';
+    return Rec(
+      cand.idx,
+      cand.score,
+      0,
+      'You rated it ${_fmt(u.rating)}$ago. $why',
+      anchor,
+      false,
+      tags,
+      yourRating: u.rating,
+    );
+  }
+
   Rec _withFilterNote(Rec r, String note) => note.isEmpty
       ? r
       : Rec(
@@ -1233,7 +1311,7 @@ class Recommender {
     int? anchor;
     var bestA = -1.0;
     for (final (i, s) in m.positives) {
-      if (s < 0.45) continue;
+      if (s < 0.45 || i == idx) continue;
       final cs = c.cosine(idx, i) + 0.06 * s - 0.05 * (anchorUse?[i] ?? 0);
       if (cs > bestA) {
         bestA = cs;

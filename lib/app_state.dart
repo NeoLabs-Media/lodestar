@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -711,6 +712,11 @@ class AppState extends ChangeNotifier {
   UserEntry? entryOf(int idx) => entries[idx];
   int get watchedCount =>
       entries.values.where((e) => e.status == EntryStatus.watched).length;
+  bool get hasRewatchable => entries.values.any(
+    (e) =>
+        e.status == EntryStatus.watched &&
+        (e.rating ?? 0) >= Recommender.rewatchMinRating,
+  );
   int get ratedCount => entries.values
       .where((e) => e.status == EntryStatus.watched && e.rating != null)
       .length;
@@ -794,6 +800,16 @@ class AppState extends ChangeNotifier {
   void setDiversifyFeed(bool v) {
     if (v == diversifyFeed) return;
     users.setSetting('feed_diversify', v ? '1' : '0');
+    _changed();
+  }
+
+  /// Rewatch mode: the feed offers liked titles again instead of new ones. Not persisted.
+  bool rewatchMode = false;
+
+  void setRewatchMode(bool v) {
+    if (v == rewatchMode) return;
+    rewatchMode = v;
+    feed = []; // never show one mode's cards under the other's heading
     _changed();
   }
 
@@ -939,22 +955,29 @@ class AppState extends ChangeNotifier {
                 r.substring('h:content_warnings|'.length),
       };
       model = recommender.fit([for (final e in entries.values) e]);
-      final result = await recommender.recommendAsync(
-        model!,
-        controls,
-        count: 60,
-        diversify: diversifyFeed,
-        cancelled: () => seq != _seq,
-        onProgress: (value) {
-          if (seq != _seq) return;
-          if (computeProgress == null ||
-              value - computeProgress! >= .02 ||
-              value == 1) {
-            computeProgress = value;
-            notifyListeners();
-          }
-        },
-      );
+      final result = rewatchMode
+          ? recommender.rewatch(
+              model!,
+              controls,
+              count: 60,
+              diversify: diversifyFeed,
+            )
+          : await recommender.recommendAsync(
+              model!,
+              controls,
+              count: 60,
+              diversify: diversifyFeed,
+              cancelled: () => seq != _seq,
+              onProgress: (value) {
+                if (seq != _seq) return;
+                if (computeProgress == null ||
+                    value - computeProgress! >= .02 ||
+                    value == 1) {
+                  computeProgress = value;
+                  notifyListeners();
+                }
+              },
+            );
       if (seq != _seq) return;
       feed = result;
       computing = false;
@@ -983,6 +1006,9 @@ class AppState extends ChangeNotifier {
   Rec? surprise() {
     final m = model;
     if (m == null) return null;
+    if (rewatchMode) {
+      return feed.isEmpty ? null : feed[Random().nextInt(feed.length)];
+    }
     return recommender.surprise(
       m,
       controls,

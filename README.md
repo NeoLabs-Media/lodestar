@@ -28,6 +28,12 @@
 3. **Get a feed of unwatched picks**: filter by media type, category and mood, plus options that fit what you're browsing (anime: format, episodes, studio · movies: runtime, decade, director, country · TV: seasons, status, network). Each type remembers its own filters.
 4. **Check your taste profile**: a plain-language summary that updates as you rate.
 
+## Rewatch mode
+
+Switch the feed from **Discover** to **Rewatch** to get titles you rated 7 or higher. They are ordered by your
+rating, how well each one fits your taste today and how long ago you last logged it; filters, categories and the
+Diverse / Best match switch work as usual. "Rewatched" opens the rating sheet, so you can update your score.
+
 ## Jellyfin sync
 
 Settings → Jellyfin. Your browser (or the app) talks straight to your own server (Jellyfin 10.9+), signed in with Quick Connect or your password. The password is not stored.
