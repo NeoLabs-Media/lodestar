@@ -210,7 +210,7 @@ class AssistantTools {
     ),
     ToolSpec(
       'find_similar',
-      'Titles most similar to a given title (by the catalog\'s text embedding).',
+      'Titles closest to a given title (text, tags, tone and what fans also liked). Other parts of its series are listed separately in same_series.',
       _obj(
         {
           'id': _idProp,
@@ -309,7 +309,8 @@ class AssistantTools {
 
   /// Resolve on-demand web details before using the synchronous tool formatter.
   Future<ToolOutcome> callAsync(String name, String rawArgs) async {
-    if (name == 'get_title' && ctx.data.meta.containsKey('detail_base')) {
+    if ((name == 'get_title' || name == 'find_similar') &&
+        ctx.data.meta.containsKey('detail_base')) {
       Map<String, dynamic> args;
       try {
         args = (jsonDecode(rawArgs) as Map).cast<String, dynamic>();
@@ -830,23 +831,29 @@ class AssistantTools {
     final ctl = _controls(a);
     final n = _n(a['n'], 5, 10);
     final d = ctx.data;
-    final scored = <(int, double)>[];
-    for (var i = 0; i < d.n; i++) {
-      if (i == idx || !ctx.rec.passes(i, ctl)) continue;
-      scored.add((i, d.cosine(idx, i)));
-    }
-    scored.sort((x, y) => y.$2.compareTo(x.$2));
+    final engine = ctx.rec.similarity;
+    bool include(int i) => ctx.rec.passes(i, ctl);
+    final listed = engine.listed(idx, ctx.store.detail(idx)['sim']);
     final exclude = _excludeSeen(a);
     var hidden = 0;
     final top = <(int, double)>[];
-    for (final e in scored) {
+    for (final h in engine.rank(
+      idx,
+      include: include,
+      listed: listed,
+      count: exclude ? 200 : n,
+    )) {
       if (top.length >= n) break;
-      if (exclude && _isSeen(e.$1)) {
+      if (exclude && _isSeen(h.idx)) {
         hidden++;
         continue;
       }
-      top.add(e);
+      top.add((h.idx, h.similarity));
     }
+    final series = [
+      for (final i in engine.series(idx, include: include))
+        if (!exclude || !_isSeen(i)) i,
+    ].take(5).toList();
     return ToolOutcome(
       {
         'similar_to': d.titles[idx].display,
@@ -854,10 +861,16 @@ class AssistantTools {
           for (final (i, s) in top)
             {...compact(i), 'similarity': double.parse(s.toStringAsFixed(2))},
         ],
+        if (series.isNotEmpty)
+          'same_series': [for (final i in series) compact(i)],
         if (hidden > 0) 'hidden_seen_count': hidden,
-        if (top.isEmpty && hidden == 0) ..._emptyNote(ctl),
+        if (top.isEmpty && hidden == 0 && series.isEmpty) ..._emptyNote(ctl),
       },
-      ids: {d.titles[idx].id, for (final (i, _) in top) d.titles[i].id},
+      ids: {
+        d.titles[idx].id,
+        for (final (i, _) in top) d.titles[i].id,
+        for (final i in series) d.titles[i].id,
+      },
     );
   }
 

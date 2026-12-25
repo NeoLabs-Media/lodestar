@@ -8,6 +8,7 @@ import '../engine/catalog_data.dart';
 import '../engine/labels.dart';
 import '../engine/recommender.dart';
 import 'rating_sheet.dart';
+import 'similar.dart';
 import 'seerr.dart';
 import 'not_for_me.dart';
 import 'theme.dart';
@@ -424,17 +425,25 @@ class _DetailPageState extends State<DetailPage> {
             ],
           ),
         ),
-      if ((d['sim'] as List?)?.isNotEmpty == true)
-        _Section(
-          title: 'Similar titles',
-          child: _Similar(sim: (d['sim'] as List).cast<Map<String, dynamic>>()),
+      _Section(
+        title: 'More like this',
+        child: MoreLikeThis(
+          key: ValueKey(widget.idx),
+          idx: widget.idx,
+          sim: d['sim'],
         ),
+      ),
     ];
 
     return Scaffold(
       appBar: AppBar(
         title: Text(t.display, overflow: TextOverflow.ellipsis),
         actions: [
+          IconButton(
+            tooltip: 'Find similar',
+            icon: const Icon(Icons.hub_outlined, size: 20),
+            onPressed: () => openSimilar(context, widget.idx),
+          ),
           IconButton(
             tooltip: 'Copy title',
             icon: const Icon(Icons.copy_rounded, size: 20),
@@ -661,95 +670,6 @@ class _Franchise extends StatelessWidget {
             onTap: () => Navigator.of(
               context,
             ).push(MaterialPageRoute(builder: (_) => DetailPage(idx: o))),
-          ),
-      ],
-    );
-  }
-}
-
-class _Similar extends StatelessWidget {
-  final List<Map<String, dynamic>> sim;
-  const _Similar({required this.sim});
-  @override
-  Widget build(BuildContext context) {
-    final app = context.read<AppState>();
-    final cs = Theme.of(context).colorScheme;
-    // resolve names against the catalog
-    final resolved = <(String, String, int?)>[];
-    for (final s in sim) {
-      final name = '${s['t']}';
-      final hits = app.search.search(name, limit: 1);
-      final idx = (hits.isNotEmpty && hits.first.raw >= 90 - 1)
-          ? hits.first.idx
-          : null;
-      resolved.add((name, '${s['w']}', idx));
-    }
-    return Column(
-      children: [
-        for (final (name, why, idx) in resolved)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: idx == null
-                  ? null
-                  : () => Navigator.of(context).push(
-                      MaterialPageRoute(builder: (_) => DetailPage(idx: idx)),
-                    ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (idx != null)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 10),
-                      child: Cover.show(
-                        app.data.titles[idx],
-                        width: 36,
-                        height: 52,
-                        radius: 6,
-                      ),
-                    ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                name,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  color: idx != null ? cs.primary : null,
-                                ),
-                              ),
-                            ),
-                            if (idx != null &&
-                                app.entryOf(idx)?.status == EntryStatus.watched)
-                              const Padding(
-                                padding: EdgeInsets.only(left: 6),
-                                child: Icon(
-                                  Icons.check_circle,
-                                  size: 14,
-                                  color: Color(0xFF9ED8B5),
-                                ),
-                              ),
-                          ],
-                        ),
-                        Text(
-                          why,
-                          style: TextStyle(
-                            color: cs.onSurfaceVariant,
-                            fontSize: 12.5,
-                            height: 1.3,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
           ),
       ],
     );

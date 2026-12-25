@@ -28,6 +28,10 @@
 3. **Get a feed of unwatched picks**: filter by media type, category and mood, plus options that fit what you're browsing (anime: format, episodes, studio · movies: runtime, decade, director, country · TV: seasons, status, network). Each type remembers its own filters.
 4. **Check your taste profile**: a plain-language summary that updates as you rate.
 
+## More like this
+
+Every title has a **Find similar** view (the hub icon, or the list at the bottom of its page). It compares the story text, weighted tags, 45 tone scores, the catalog's list of related works and, for anime, what fans of the title also liked. Each match says what it shares and where it differs, sequels are listed apart, and you can switch between anime, movies and series. It ignores your own taste on purpose: the question is what is close to *this* title.
+
 ## Rewatch mode
 
 Switch the feed from **Discover** to **Rewatch** to get titles you rated 7 or higher. They are ordered by your

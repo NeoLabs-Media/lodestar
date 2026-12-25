@@ -8,6 +8,7 @@ import 'filters.dart';
 import 'labels.dart';
 import 'taste_layer.dart';
 import 'ridge.dart';
+import 'similar.dart';
 
 enum EntryStatus { watched, planned, notInterested, ignored }
 
@@ -238,6 +239,9 @@ class Recommender {
   final CatalogData c;
   static const _facetScale = 0.8;
   Recommender(this.c);
+
+  /// "More like this" for a single title.
+  late final Similarity similarity = Similarity(c);
 
   Set<int> _similarityWatched = {};
   Map<int, double> _watchedSimilarity = {};
